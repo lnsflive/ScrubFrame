@@ -10,7 +10,7 @@
 
 ## Index
 
-- [Screenshot](#screenshot)
+- [Splicer screenshots](#splicer-screenshots)
 - [Overview](#overview)
 - [Features](#features)
 - [Trim and slice videos](#trim-and-slice-videos)
@@ -20,15 +20,15 @@
 - [Run locally](#run-locally)
 - [Verification](#verification)
 
-## Screenshot
+## Splicer screenshots
 
-<table>
-  <tr>
-    <td><a href="docs/screenshots/scrubframe-save-frame.png"><img src="docs/readme/screenshots/scrubframe-save-frame.png" width="640" alt="ScrubFrame paused on frame 148 of a timecode test clip with a saved PNG confirmation"></a></td>
-  </tr>
-</table>
+<a href="docs/screenshots/scrubframe-scene-slicing.png"><img src="docs/readme/screenshots/scrubframe-scene-slicing.png" width="960" alt="Four ScrubFrame previews of the coast, forest, mountain, and surf with three detected cuts on the timeline"></a>
 
-ScrubFrame on Linux after saving a still from a synthetic timecode clip. Click the screenshot to see it at full size.
+Four scene previews from one clip. ScrubFrame detected three scene changes and marked them on the timeline.
+
+<a href="docs/screenshots/scrubframe-trim-range.png"><img src="docs/readme/screenshots/scrubframe-trim-range.png" width="960" alt="ScrubFrame Trim panel with start and end times and two markers on the timeline"></a>
+
+Set the start and end of a trim range in the Splicer.
 
 ## Overview
 

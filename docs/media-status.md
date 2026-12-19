@@ -1,11 +1,10 @@
-# Project media status
+# ScrubFrame media
 
-- **Project.** ScrubFrame, a Tauri desktop video player.
-- **Capture revision.** `6c10e2f`, Linux x64 desktop package.
-- **Identity.** The README uses the existing packaged ScrubFrame icon. The source is [app-icon.svg](../app-icon.svg).
+The current screenshots were captured in the published ScrubFrame 0.2.0 Linux AppImage at commit `9f60e83aa5b7083899978be11177c1b06884d4cd`.
 
-| Asset | State shown | Repository files | Status | Follow-up |
-| --- | --- | --- | --- | --- |
-| Desktop screenshot | Installed Linux build paused on a synthetic H.264 clip with a burned-in clock and frame counter. The status bar shows the exported still. | [Window capture](screenshots/scrubframe-save-frame.png) and [README preview](readme/screenshots/scrubframe-save-frame.png). | Temporary | Replace with a capture using a representative video when the screenshots are refreshed. |
+| Capture | What it shows |
+| --- | --- |
+| [Scene slicing](screenshots/scrubframe-scene-slicing.png) | Four desktop captures in one image. The first shows the opening shot. The following three show previews at the detected cuts at 8.4, 17.2, and 26.6 seconds. |
+| [Trim range](screenshots/scrubframe-trim-range.png) | The range from 2.4 to 7.2 seconds with both endpoints marked on the timeline. |
 
-An existing CMDB media record could not be verified. If ScrubFrame has one, record the window capture and its README preview there under the existing asset ID, with revision `6c10e2f` and temporary status.
+The sample clip, *Coast and Cascades*, was assembled from four generated landscape stills of a coastal sunset, a foggy forest, a mountain at dawn, and surf on basalt. The preview panels show the running desktop app.
