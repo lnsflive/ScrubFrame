@@ -1,17 +1,35 @@
 <script setup lang="ts">
 import {
   Aperture, Clipboard, Expand, FolderOpen, Pause, Play, ScanLine,
-  Volume2, VolumeX,
+  Scissors, Volume2, VolumeX,
 } from "@lucide/vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
+import AboutDialog from "./AboutDialog.vue";
+import Splicer from "./Splicer.vue";
+import { displayTime } from "./time";
 
 const video = useTemplateRef<HTMLVideoElement>("video");
 const stage = useTemplateRef<HTMLElement>("stage");
-const clip = ref<{ url: string; name: string; id: number }>();
+const about = useTemplateRef("about");
+const splicerOpen = ref(false);
+const splicerBusy = ref(false);
+const preparingSplicer = ref(false);
+const splicerWorking = computed(() => splicerBusy.value || preparingSplicer.value);
+const markers = ref<number[]>([]);
+const updateAvailable = ref(false);
+type OpenedVideo = {
+  url: string;
+  name: string;
+  id: number;
+  prepared?: boolean;
+  originalUrl?: string;
+};
+const clip = ref<OpenedVideo>();
+let previewRestoreTime: number | undefined;
 const folder = ref<string>();
 const duration = ref(0);
 const time = ref(0);
@@ -41,16 +59,6 @@ function filename(path: string) {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
-function displayTime(seconds: number, precision: boolean) {
-  const milliseconds = Math.round(Math.max(0, seconds) * 1000);
-  const hours = Math.floor(milliseconds / 3_600_000);
-  const minutes = Math.floor(milliseconds / 60_000) % 60;
-  const remainder = Math.floor(milliseconds / 1000) % 60;
-  const clock = [minutes, remainder].map(part => String(part).padStart(2, "0")).join(":");
-  const fraction = precision ? `.${String(milliseconds % 1000).padStart(3, "0")}` : "";
-  return `${hours ? `${hours}:` : ""}${clock}${fraction}`;
-}
-
 function report(error: unknown) {
   notice.value = {
     kind: "error",
@@ -68,27 +76,85 @@ function resetSeek() {
 }
 
 async function openVideo(path: string) {
+  if (splicerWorking.value) {
+    report("Wait for the splicer to finish before opening another video.");
+    return;
+  }
   const id = ++openId;
   try {
     const opened = await invoke<{ url: string; name: string }>("open_video", { path });
-    if (id !== openId) {
+    if (id !== openId || splicerWorking.value) {
       await invoke("close_video", { url: opened.url });
       return;
     }
     const previous = clip.value;
-    video.value?.pause();
-    resetSeek();
-    duration.value = 0;
-    time.value = 0;
-    playing.value = false;
-    hasFrame.value = false;
-    problem.value = "";
-    notice.value = undefined;
-    clip.value = { ...opened, id };
-    if (previous) await invoke("close_video", { url: previous.url });
+    setClip({ ...opened, id });
+    if (previous) {
+      await invoke("close_video", { url: previous.url });
+      if (previous.originalUrl) await invoke("close_video", { url: previous.originalUrl });
+    }
   } catch (error) {
     if (id === openId) report(error);
   }
+}
+
+function setClip(next: OpenedVideo, restoreTime?: number) {
+  video.value?.pause();
+  resetSeek();
+  previewRestoreTime = restoreTime;
+  duration.value = 0;
+  time.value = 0;
+  playing.value = false;
+  hasFrame.value = false;
+  problem.value = "";
+  notice.value = undefined;
+  markers.value = [];
+  clip.value = next;
+}
+
+async function toggleSplicer() {
+  if (splicerWorking.value) return;
+  if (splicerOpen.value) {
+    splicerOpen.value = false;
+    return;
+  }
+  const current = clip.value;
+  if (!current || !duration.value || problem.value) {
+    report("Open a playable video to use the splicer.");
+    return;
+  }
+  video.value?.pause();
+  if (!current.prepared) {
+    preparingSplicer.value = true;
+    notice.value = undefined;
+    try {
+      const preview = await invoke<string | null>("prepare_splice", { url: current.url });
+      if (preview) {
+        setClip({
+          url: preview, name: current.name, id: ++openId,
+          prepared: true, originalUrl: current.url,
+        }, readPlayhead());
+        notice.value = { kind: "success", text: "Previewing the default video track for splicing" };
+      } else {
+        clip.value = { ...current, prepared: true };
+      }
+    } catch (error) {
+      report(error);
+      return;
+    } finally {
+      preparingSplicer.value = false;
+    }
+  }
+  splicerOpen.value = true;
+}
+
+function readPlayhead() {
+  return seeking.value ? time.value : video.value?.currentTime ?? time.value;
+}
+
+function previewTime(seconds: number) {
+  video.value?.pause();
+  queueSeek(seconds);
 }
 
 async function pickVideo() {
@@ -155,7 +221,12 @@ function videoReady(event: Event) {
   element.muted = muted.value;
   syncPlayback(event);
   if (element.videoWidth) {
-    void play(element);
+    if (previewRestoreTime === undefined) {
+      void play(element);
+    } else {
+      queueSeek(previewRestoreTime);
+      previewRestoreTime = undefined;
+    }
   } else {
     problem.value = "This file has no playable video track.";
   }
@@ -163,6 +234,14 @@ function videoReady(event: Event) {
 
 function playbackError(event: Event) {
   if (event.currentTarget !== video.value) return;
+  const current = clip.value;
+  if (current?.originalUrl) {
+    setClip({ url: current.originalUrl, name: current.name, id: ++openId }, previewRestoreTime ?? time.value);
+    splicerOpen.value = false;
+    void invoke("close_video", { url: current.url }).catch(() => {});
+    report("The selected video track could not be previewed for splicing. The original video is open.");
+    return;
+  }
   resetSeek();
   hasFrame.value = false;
   playing.value = false;
@@ -305,23 +384,20 @@ async function capture(action: "copy" | "save") {
 
 function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.altKey || event.isComposing) return;
+  if (document.querySelector("dialog[open]")) return;
   const target = event.target;
   if (target instanceof HTMLElement && (
-    target.isContentEditable || target.matches("textarea, select, input:not([type=range])")
+    target.isContentEditable || target.matches("textarea, select, input:not(.seek)")
   )) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
-  if (command && key === "o" && !event.repeat) {
-    event.preventDefault();
-    void pickVideo();
-  } else if ((key === "s" || key === "c") && !event.repeat) {
+  if (!command && (key === "s" || key === "c") && !event.repeat) {
     event.preventDefault();
     void capture(key === "s" ? "save" : "copy");
   } else if (!command && key === " " && !(target instanceof HTMLButtonElement)) {
     event.preventDefault();
     if (!event.repeat) togglePlayback();
   } else if (!command && (key === "arrowleft" || key === "arrowright")) {
-    if (target instanceof HTMLInputElement && target.dataset.volume !== undefined) return;
     event.preventDefault();
     const step = event.shiftKey ? 5 : 0.1;
     if (video.value && !video.value.paused) video.value.pause();
@@ -338,6 +414,15 @@ onMounted(async () => {
   window.addEventListener("blur", endScrub);
   try {
     cleanups.push(await listen("open-video", takeOpenedVideo));
+    cleanups.push(await listen<string>("menu-action", ({ payload }) => {
+      switch (payload) {
+        case "pick-video": void pickVideo(); break;
+        case "stills-folder": void changeFolder(); break;
+        case "show-splicer": if (!splicerOpen.value) void toggleSplicer(); break;
+        case "about": about.value?.show(); break;
+        case "check-update": about.value?.show(true); break;
+      }
+    }));
     cleanups.push(await getCurrentWebview().onDragDropEvent(({ payload }) => {
       dragOver.value = payload.type === "enter" || payload.type === "over";
       if (payload.type !== "drop") return;
@@ -367,61 +452,76 @@ onUnmounted(() => {
     <header class="topbar">
       <div class="brand"><ScanLine :size="21" /> <span>ScrubFrame</span></div>
       <div v-if="clip" class="clip-name" :title="clip.name">{{ clip.name }}</div>
-      <button class="button open-button" type="button" title="Open video (Ctrl/⌘+O)" @click="pickVideo">
+      <button v-if="updateAvailable" class="button update-button" type="button" @click="about?.show()">
+        Update available
+      </button>
+      <button class="button open-button" type="button" title="Open video (Ctrl/⌘+O)" :disabled="splicerWorking" @click="pickVideo">
         <FolderOpen :size="17" /> Open video
       </button>
     </header>
 
-    <section ref="stage" class="stage" aria-label="Video player" :class="{ 'drag-over': dragOver }">
-      <video
-        v-if="clip"
-        :key="clip.id"
-        ref="video"
-        :src="clip.url"
-        crossorigin="anonymous"
-        playsinline
-        preload="auto"
-        aria-label="Video"
-        @loadeddata="videoReady"
-        @durationchange="syncPlayback"
-        @timeupdate="syncPlayback"
-        @playing="syncPlayback"
-        @pause="syncPlayback"
-        @ended="syncPlayback"
-        @seeked="seekFinished"
-        @error="playbackError"
-        @click="togglePlayback"
-        @dblclick="toggleFullscreen"
-      ></video>
-      <div v-if="dragOver || !clip || problem || !hasFrame" class="stage-message" :class="{ overlay: clip }">
-        <Aperture :size="34" :stroke-width="1.4" />
-        <template v-if="dragOver">
-          <h1>Drop to open video</h1>
-        </template>
-        <template v-else-if="problem">
-          <h1>Couldn’t play video</h1>
-          <p role="alert">{{ problem }}</p>
-          <button class="button" type="button" @click="pickVideo">Open another video</button>
-        </template>
-        <template v-else-if="clip">
-          <h1>Loading video…</h1>
-        </template>
-        <template v-else>
-          <h1>Drop a video here</h1>
-          <button class="button" type="button" @click="pickVideo">Browse files</button>
-        </template>
-      </div>
-    </section>
+    <div class="workspace" :class="{ 'with-splicer': splicerOpen && clip }">
+      <section ref="stage" class="stage" aria-label="Video player" :class="{ 'drag-over': dragOver }">
+        <video
+          v-if="clip"
+          :key="clip.id"
+          ref="video"
+          :src="clip.url"
+          crossorigin="anonymous"
+          playsinline
+          preload="auto"
+          aria-label="Video"
+          @loadeddata="videoReady"
+          @durationchange="syncPlayback"
+          @timeupdate="syncPlayback"
+          @playing="syncPlayback"
+          @pause="syncPlayback"
+          @ended="syncPlayback"
+          @seeked="seekFinished"
+          @error="playbackError"
+          @click="togglePlayback"
+          @dblclick="toggleFullscreen"
+        ></video>
+        <div v-if="dragOver || !clip || problem || !hasFrame" class="stage-message" :class="{ overlay: clip }">
+          <Aperture :size="34" :stroke-width="1.4" />
+          <template v-if="dragOver">
+            <h1>Drop to open video</h1>
+          </template>
+          <template v-else-if="problem">
+            <h1>Couldn’t play video</h1>
+            <p role="alert">{{ problem }}</p>
+            <button class="button" type="button" @click="pickVideo">Open another video</button>
+          </template>
+          <template v-else-if="clip">
+            <h1>Loading video…</h1>
+          </template>
+          <template v-else>
+            <h1>Drop a video here</h1>
+            <button class="button" type="button" @click="pickVideo">Browse files</button>
+          </template>
+        </div>
+      </section>
+      <Splicer
+        v-if="clip" v-show="splicerOpen" :key="clip.id" :url="clip.url" :duration="duration"
+        :time="time" :read-playhead="readPlayhead" :ready="!!duration && !problem" @close="toggleSplicer"
+        @preview="previewTime" @busy="splicerBusy = $event" @markers="markers = $event"
+      />
+    </div>
 
     <section class="transport" aria-label="Playback controls">
       <div class="timeline">
         <span class="time">{{ displayTime(time, true) }}</span>
-        <input
-          class="seek" type="range" min="0" :max="duration || 1" step="any" :value="time"
-          aria-label="Scrub video" :aria-valuetext="displayTime(time, true)"
-          :style="{ '--progress': progress + '%' }" :disabled="!duration || !!problem"
-          @input="scrub" @pointerdown="beginScrub"
-        />
+        <div class="seek-track">
+          <input
+            class="seek" type="range" min="0" :max="duration || 1" step="any" :value="time"
+            aria-label="Scrub video" :aria-valuetext="displayTime(time, true)"
+            :style="{ '--progress': progress + '%' }" :disabled="!duration || !!problem"
+            @input="scrub" @pointerdown="beginScrub"
+          />
+          <div v-if="splicerOpen && duration" class="cut-markers" aria-hidden="true">
+            <i v-for="marker in markers" :key="marker" :style="{ left: marker / duration * 100 + '%' }"></i>
+          </div>
+        </div>
         <span class="time duration">{{ displayTime(duration, false) }}</span>
       </div>
       <div class="controls">
@@ -434,12 +534,16 @@ onUnmounted(() => {
             :aria-label="muted || volume === 0 ? 'Unmute' : 'Mute'" :disabled="!hasFrame" @click="toggleMute">
             <VolumeX v-if="muted || volume === 0" :size="18" /><Volume2 v-else :size="18" />
           </button>
-          <input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume" data-volume
+          <input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"
             :value="muted ? 0 : volume" :disabled="!hasFrame" @input="changeVolume" />
           <button class="button icon-button quiet" type="button" aria-label="Fullscreen" title="Fullscreen (F)"
             :disabled="!hasFrame" @click="toggleFullscreen"><Expand :size="17" /></button>
         </div>
         <div class="frame-actions">
+          <button class="button" type="button" :aria-pressed="splicerOpen"
+            :disabled="!duration || !!problem || splicerWorking" @click="toggleSplicer">
+            <Scissors :size="16" /> Splicer
+          </button>
           <button class="button" type="button" :disabled="!canCapture" @click="capture('copy')">
             <Clipboard :size="16" /> Copy frame <kbd>C</kbd>
           </button>
@@ -454,7 +558,8 @@ onUnmounted(() => {
         <FolderOpen :size="15" />
         <span>{{ folder ? folder : "Choose stills folder" }}</span>
       </button>
-      <span class="notice" :class="notice?.kind" :title="notice?.text" role="status">{{ notice?.text }}</span>
+      <span class="notice" :class="notice?.kind" :title="notice?.text" role="status">{{ preparingSplicer ? "Preparing the splicer…" : notice?.text }}</span>
     </footer>
+    <AboutDialog ref="about" :splicer-busy="splicerWorking" @available="updateAvailable = $event" />
   </main>
 </template>

@@ -1,6 +1,6 @@
 [package]
 name = "scrubframe"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [build-dependencies]
@@ -15,6 +15,7 @@ tauri = { version = "2.12", features = ["image-png"] }
 tauri-plugin-clipboard-manager = "2.4"
 tauri-plugin-dialog = "2.6"
 tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = "2.13.3"
 tempfile = "3"
 tokio = { version = "1", features = ["net"] }
 tower = { version = "0.5", features = ["util"] }

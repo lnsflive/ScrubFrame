@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod media;
+mod splicer;
+mod updates;
 
 use media::Media;
 use percent_encoding::percent_decode_str;
@@ -13,6 +15,7 @@ use std::{
 };
 use tauri::{
     ipc::{InvokeBody, Request},
+    menu::{MenuBuilder, MenuItem, SubmenuBuilder},
     AppHandle, Emitter, Manager, State,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -137,18 +140,27 @@ fn resolve_path(path: PathBuf, cwd: &Path) -> PathBuf {
 fn write_still(folder: &Path, stem: &str, png: &[u8]) -> io::Result<PathBuf> {
     let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
     temporary.write_all(png)?;
+    persist_copy(temporary.into_temp_path(), folder, stem, "png")
+}
+
+fn persist_copy(
+    mut temporary: tempfile::TempPath,
+    folder: &Path,
+    stem: &str,
+    extension: &str,
+) -> io::Result<PathBuf> {
     let mut suffix = 1;
     loop {
         let name = if suffix == 1 {
-            format!("{stem}.png")
+            format!("{stem}.{extension}")
         } else {
-            format!("{stem}-{suffix}.png")
+            format!("{stem}-{suffix}.{extension}")
         };
         let path = folder.join(name);
         match temporary.persist_noclobber(&path) {
-            Ok(_) => return Ok(path),
+            Ok(()) => return Ok(path),
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-                temporary = error.file;
+                temporary = error.path;
                 suffix += 1;
             }
             Err(error) => return Err(error.error),
@@ -211,6 +223,54 @@ fn main() {
 
     let app = tauri::Builder::default()
         .manage(PendingVideo(Mutex::new(initial)))
+        .manage(updates::PendingUpdate::default())
+        .menu(|app| {
+            let open =
+                MenuItem::with_id(app, "pick-video", "Open Video…", true, Some("CmdOrCtrl+O"))?;
+            let file = SubmenuBuilder::new(app, "File")
+                .item(&open)
+                .text("stills-folder", "Choose Stills Folder…");
+            #[cfg(not(target_os = "macos"))]
+            let file = file.separator().text("quit", "Quit");
+            let file = file.build()?;
+            let edit = SubmenuBuilder::new(app, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
+            let video = SubmenuBuilder::new(app, "Video")
+                .text("show-splicer", "Splicer")
+                .build()?;
+            let help = SubmenuBuilder::new(app, "Help")
+                .text("about", "About ScrubFrame")
+                .text("check-update", "Check for Updates…")
+                .build()?;
+            let menu = MenuBuilder::new(app);
+            #[cfg(target_os = "macos")]
+            let menu = menu.item(
+                &SubmenuBuilder::new(app, "ScrubFrame")
+                    .text("about", "About ScrubFrame")
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator()
+                    .quit()
+                    .build()?,
+            );
+            menu.items(&[&file, &edit, &video, &help]).build()
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit" => app.exit(0),
+            "pick-video" | "stills-folder" | "show-splicer" | "about" | "check-update" => {
+                let _ = app.emit_to("main", "menu-action", event.id().as_ref());
+            }
+            _ => {}
+        })
         .setup(|app| {
             app.manage(Media::start()?);
             Ok(())
@@ -223,6 +283,7 @@ fn main() {
             open_from_os(app, path);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             stills_folder,
@@ -232,6 +293,11 @@ fn main() {
             take_opened_video,
             copy_still,
             save_still,
+            splicer::prepare_splice,
+            splicer::detect_scenes,
+            splicer::export_clips,
+            updates::check_update,
+            updates::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("could not initialize ScrubFrame");

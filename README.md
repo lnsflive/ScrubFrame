@@ -4,7 +4,7 @@
 
 <h1 align="center">ScrubFrame</h1>
 
-<p align="center">A desktop video player for scrubbing clips and saving stills.</p>
+<p align="center">A desktop video player for scrubbing, saving stills, and exporting clips.</p>
 
 <p align="center"><a href="#run-locally">Run locally</a> · <a href="#shortcuts">Shortcuts</a></p>
 
@@ -13,6 +13,8 @@
 - [Screenshot](#screenshot)
 - [Overview](#overview)
 - [Features](#features)
+- [Trim and slice videos](#trim-and-slice-videos)
+- [Updates](#updates)
 - [Tools and environment](#tools-and-environment)
 - [Process](#process)
 - [Run locally](#run-locally)
@@ -51,6 +53,24 @@ ScrubFrame is a desktop player for reviewing local video and pulling stills. Ope
 | S | Save the displayed frame |
 | F | Toggle fullscreen |
 
+## Trim and slice videos
+
+Open a video and choose **Splicer** from the playback controls or **Video** menu.
+
+- **Trim** exports one range. Scrub to each endpoint and use **Set to playhead**, or enter seconds or a timestamp like `01:42.500`.
+- **Slice** splits the whole video at the marked points, including the first and last sections. Use **Add cut at playhead** for manual cuts, or **Detect scene changes** to add automatic cuts. Higher sensitivity finds more changes. Select a cut time to preview it, or remove cuts before exporting the batch.
+- Choose a destination folder when exporting. ScrubFrame creates H.264 MP4 copies with AAC audio where present. It adds a suffix if the filename is already taken and leaves the source file intact.
+
+For a file with multiple video tracks, opening the splicer prepares a preview of the default video track, or the first track if the file has no default. Scene detection and export use that preview's track.
+
+Install [FFmpeg](https://ffmpeg.org/download.html) with `ffprobe` and the `libx264` encoder. ScrubFrame looks for both programs on your PATH and also checks Homebrew and MacPorts locations on macOS. On Windows, add the FFmpeg `bin` folder to PATH and restart ScrubFrame.
+
+## Updates
+
+Signed releases check for updates at startup. Open **Help → Check for Updates…** to check manually or **Help → About ScrubFrame** to see the installed version. When a new version is available, choose **Install and restart**. Linux package installers can ask for administrator privileges.
+
+For release maintainers, generate a ScrubFrame [Tauri signing key pair](https://v2.tauri.app/plugin/updater/#signing-updates). Set the GitHub repository variable `SCRUBFRAME_UPDATER_PUBLIC_KEY` and secret `TAURI_SIGNING_PRIVATE_KEY`, and add the `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secret if the key is password-protected. Match the version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` to the release tag. The tagged release workflow builds signed installers, then attaches a single `latest.json` to the draft GitHub release after all targets finish. Publish the draft once all targets finish. Install the first signed release manually on existing installations to enable in-app updates.
+
 ## Tools and environment
 
 | Purpose | Tools |
@@ -58,6 +78,7 @@ ScrubFrame is a desktop player for reviewing local video and pulling stills. Ope
 | Desktop window, file dialogs, and clipboard | Tauri and Rust |
 | Interface and frontend build | Vue, TypeScript, Vite, and Lucide icons |
 | Playback and frame capture | HTML video and Canvas in the system WebView |
+| Clip encoding and scene detection | FFmpeg |
 | Video delivery | Axum and Tower HTTP byte ranges on a loopback port |
 | Development | Node.js, pnpm, and Rust |
 

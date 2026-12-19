@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
+concurrency:
+  group: scrubframe-release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -46,13 +50,52 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      - name: Configure signed updates
+        shell: bash
+        env:
+          SCRUBFRAME_UPDATER_PUBLIC_KEY: ${{ vars.SCRUBFRAME_UPDATER_PUBLIC_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import { writeFileSync } from "node:fs";
+          const pubkey = process.env.SCRUBFRAME_UPDATER_PUBLIC_KEY?.trim();
+          if (!pubkey) throw new Error("Set the SCRUBFRAME_UPDATER_PUBLIC_KEY repository variable.");
+          writeFileSync("tauri-release.local.json", JSON.stringify({
+            bundle: { createUpdaterArtifacts: true },
+            plugins: { updater: { pubkey } },
+          }));
+          JS
       - name: Build and attach installers
         uses: tauri-apps/tauri-action@action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: ScrubFrame ${{ github.ref_name }}
           releaseDraft: true
           uploadUpdaterJson: false
-          args: --target ${{ matrix.target }} -- --locked
+          uploadUpdaterSignatures: true
+          args: --target ${{ matrix.target }} --config ./tauri-release.local.json -- --locked
+
+  updater-manifest:
+    name: Attach updater manifest
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Collect signed packages and attach latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          manifest_dir=$(mktemp -d)
+          gh release view "$RELEASE_TAG" --json assets,isDraft > "$manifest_dir/release.json"
+          gh release download "$RELEASE_TAG" --pattern '*.sig' --dir "$manifest_dir"
+          node .github/updater-manifest.mjs "$manifest_dir"
+          gh release upload "$RELEASE_TAG" "$manifest_dir/latest.json" --clobber
