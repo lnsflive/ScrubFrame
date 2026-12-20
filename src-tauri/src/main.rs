@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod media;
+mod scene_detection;
 mod splicer;
 mod updates;
 
@@ -294,7 +295,9 @@ fn main() {
             copy_still,
             save_still,
             splicer::prepare_splice,
+            splicer::frame_timestamps,
             splicer::detect_scenes,
+            splicer::estimate_export,
             splicer::export_clips,
             updates::check_update,
             updates::install_update,

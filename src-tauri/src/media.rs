@@ -18,8 +18,20 @@ use uuid::Uuid;
 
 type OpenFiles = Arc<Mutex<HashMap<String, Arc<MediaFile>>>>;
 
+pub struct SourceRates {
+    pub video: Option<u64>,
+    pub audio: Vec<SourceAudioRate>,
+}
+
+pub struct SourceAudioRate {
+    pub bitrate: u64,
+    pub aac_limit: Option<u64>,
+}
+
 pub struct MediaFile {
     pub original: PathBuf,
+    pub source_video_index: Option<usize>,
+    pub export_rates: Mutex<Option<SourceRates>>,
     preview: Option<tempfile::TempPath>,
 }
 
@@ -59,13 +71,22 @@ impl Media {
     pub fn add(&self, original: PathBuf) -> String {
         self.register(MediaFile {
             original,
+            source_video_index: None,
+            export_rates: Mutex::default(),
             preview: None,
         })
     }
 
-    pub fn add_preview(&self, original: PathBuf, preview: tempfile::TempPath) -> String {
+    pub fn add_preview(
+        &self,
+        original: PathBuf,
+        preview: tempfile::TempPath,
+        source_video_index: usize,
+    ) -> String {
         self.register(MediaFile {
             original,
+            source_video_index: Some(source_video_index),
+            export_rates: Mutex::default(),
             preview: Some(preview),
         })
     }

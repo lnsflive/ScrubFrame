@@ -14,6 +14,7 @@ import { displayTime } from "./time";
 
 const video = useTemplateRef<HTMLVideoElement>("video");
 const stage = useTemplateRef<HTMLElement>("stage");
+const splicer = useTemplateRef<InstanceType<typeof Splicer>>("splicer");
 const about = useTemplateRef("about");
 const splicerOpen = ref(false);
 const splicerBusy = ref(false);
@@ -399,9 +400,11 @@ function onKey(event: KeyboardEvent) {
     if (!event.repeat) togglePlayback();
   } else if (!command && (key === "arrowleft" || key === "arrowright")) {
     event.preventDefault();
+    const direction = key === "arrowleft" ? -1 : 1;
+    if (!event.shiftKey && splicerOpen.value && splicer.value?.stepFrame(direction)) return;
     const step = event.shiftKey ? 5 : 0.1;
     if (video.value && !video.value.paused) video.value.pause();
-    queueSeek(time.value + (key === "arrowleft" ? -step : step));
+    queueSeek(time.value + direction * step);
   } else if (!command && key === "f" && !event.repeat && clip.value) {
     void toggleFullscreen();
   }
@@ -502,8 +505,8 @@ onUnmounted(() => {
         </div>
       </section>
       <Splicer
-        v-if="clip" v-show="splicerOpen" :key="clip.id" :url="clip.url" :duration="duration"
-        :time="time" :read-playhead="readPlayhead" :ready="!!duration && !problem" @close="toggleSplicer"
+        v-if="clip" v-show="splicerOpen" ref="splicer" :key="clip.id" :url="clip.url" :duration="duration"
+        :time="time" :read-playhead="readPlayhead" :ready="!!duration && !problem" :visible="splicerOpen" @close="toggleSplicer"
         @preview="previewTime" @busy="splicerBusy = $event" @markers="markers = $event"
       />
     </div>

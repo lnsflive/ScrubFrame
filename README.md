@@ -47,7 +47,7 @@ ScrubFrame is a desktop player for reviewing local video and pulling stills. Ope
 | --- | --- |
 | Ctrl/⌘ + O | Open a video |
 | Space | Play or pause |
-| Left or Right | Seek by 0.1 seconds |
+| Left or Right | Seek by 0.1 seconds, or step one frame in the Splicer |
 | Shift + Left or Right | Seek by 5 seconds |
 | C | Copy the displayed frame |
 | S | Save the displayed frame |
@@ -58,8 +58,12 @@ ScrubFrame is a desktop player for reviewing local video and pulling stills. Ope
 Open a video and choose **Splicer** from the playback controls or **Video** menu.
 
 - **Trim** exports one range. Scrub to each endpoint and use **Set to playhead**, or enter seconds or a timestamp like `01:42.500`.
-- **Slice** splits the whole video at the marked points, including the first and last sections. Use **Add cut at playhead** for manual cuts, or **Detect scene changes** to add automatic cuts. Higher sensitivity finds more changes. Select a cut time to preview it, or remove cuts before exporting the batch.
+- **Slice** splits the whole video at the marked points, including the first and last sections. Use **Add cut at playhead** for manual cuts, or **Detect camera cuts** to find hard cuts between shots. Select a cut time to preview it, or remove cuts before exporting the batch.
+- With the Splicer open, **Left** and **Right** step one frame once the frame timestamps are ready. The playhead buttons use the current time while timestamps load and snap to frame boundaries when available. The panel shows the selected frame count and duration.
+- Lower **Cut threshold** to pick up subtler edits. **Minimum cut gap** keeps the stronger candidate when cuts are close together. **Ignore cuts before** excludes an intro without trimming the file. **Filter flashes and lighting changes** checks whether nearby frames still share the same outlines. Turn it off when it filters out a cut you want.
 - Choose a destination folder when exporting. ScrubFrame creates H.264 MP4 copies with AAC audio where present. It adds a suffix if the filename is already taken and leaves the source file intact.
+- **Match source** targets the original video and audio bitrates. Select **Custom bitrate** to unlock the sliders and set each percentage independently. In any mode, uncheck **Audio** for a silent MP4 or **Video** for an audio-only M4A.
+- Select **Target size** for an upload budget, such as 25 MB. The locked sliders show the planned bitrates. If clips need different bitrates, their readouts show the range and the sliders sit at the lowest planned values. The size estimate shows the batch total, and ScrubFrame checks each finished clip against the limit before saving it.
 
 For a file with multiple video tracks, opening the splicer prepares a preview of the default video track, or the first track if the file has no default. Scene detection and export use that preview's track.
 
@@ -109,4 +113,4 @@ Run `pnpm build` to type-check the Vue frontend and write the Vite production bu
 
 The Linux desktop build was tested with local H.264 clips with and without audio. Checks covered opening a file through the installed launcher, drag-and-drop, timeline seeking, clipboard capture, PNG export, and saving to the remembered folder after restarting. A silent clip with a burned-in clock and frame counter verified seeking after playback ended.
 
-Codec support depends on the system WebView. One synthetic clip with a single keyframe stalled on a seek during the Linux test. Windows, macOS, and seeking over SMB remain unverified. The arrow keys seek by time.
+Codec support depends on the system WebView. One synthetic clip with a single keyframe stalled on a seek during the Linux test. Windows, macOS, and seeking over SMB remain unverified.
